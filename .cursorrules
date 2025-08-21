@@ -1,0 +1,105 @@
+# Panda Quantflow 项目工作流实现分析
+
+## 项目概览
+- **后端服务**: `src/panda_server` (FastAPI)，提供工作流的保存/运行/查询/日志/输出等接口
+- **插件体系**: `src/panda_plugins`，通过装饰器注册节点，节点实现具体业务逻辑
+- **前端编辑器**: `src/panda_web` 使用 LiteGraph，`WorkflowModel.litegraph` 字段保留图形化布局/连线信息
+- **其他模块**: `panda_backtest`, `panda_trading` 等用于量化回测/交易，常作为节点逻辑被调用
+
+## 工作流数据模型
+### 核心模型
+- `WorkflowModel`: 包含 `nodes`, `links`, `litegraph`, `feature_tag` 等
+- `WorkNodeModel`: 节点信息，关键字段包括 `uuid`, `name`, `type`, `static_input_data`, `output_db_id`
+- `LinkModel`: 连线信息，包含 `previous_node_uuid`, `input_field_name`, `next_node_uuid`, `output_field_name`
+- `WorkflowRunModel`: 运行态记录，跟踪 `status`, `progress`, 节点成功/失败状态, `output_data_obj`
+
+### 数据流转
+- 连线通过字段名映射：上游节点输出字段 → 下游节点输入字段
+- 节点输出存储到 GridFS，`output_db_id` 为引用标识
+- `litegraph` 保留前端画布信息（坐标、尺寸、连线样式等）
+
+## 节点插件体系
+### 基类与接口
+- `BaseWorkNode`: 必须实现 `input_model()`, `output_model()`, `run(input)`，均基于 Pydantic 模型
+- 内置异步队列日志：`self.logger.info/debug/warning/error(...)` 由执行器收集写入用户日志库
+
+### 注册与加载
+- `@work_node(name=..., group=..., type=..., box_color=...)` 装饰器注册到 `ALL_WORK_NODES`
+- `load_all_nodes()` 动态加载 `internal/` 与 `custom/` 目录所有节点模块
+- 支持从数据库动态加载节点类（`load_work_node_from_db`）
+
+## 运行触发流程
+### API 入口
+- `POST /api/workflow/run` → `workflow_run_logic(...)`
+- 校验权限与归属 → 创建 `workflow_run` 记录（`status=PENDING`）
+
+### 执行模式
+- `CLOUD`: 投递到 RabbitMQ，由消费端异步执行
+- `LOCAL`: FastAPI `BackgroundTasks` 直接调用执行器
+
+## 执行器核心逻辑
+### 拓扑排序
+- `determine_workflow_execution_order(workflow)` 计算有向无环图的层序执行顺序
+- 返回二维列表：每一层节点可以并行（当前实现为逐个执行，保留并行空间）
+
+### 节点执行流程
+1. **实例化节点**: 优先从 `ALL_WORK_NODES` 按类名查找；若 `node.name` 带 `:db_id` 则从数据库加载
+2. **注入日志上下文**: `_setup_logging_context(...)`，节点内部调用 `self.logger.*` 会被汇总写库
+3. **组装输入数据**:
+   - 先拷贝 `node.static_input_data`
+   - 根据连线从前置节点输出补齐动态输入：`input_data[link.output_field_name] = node_outputs[previous_node_uuid].model_dump().get(link.input_field_name)`
+4. **Pydantic 校验**: `node_input = node_input_model(**input_data)`，内置时间范围约束
+5. **调度执行**: `run_in_threadpool(lambda: run_without_stdout(node_instance.run, node_input))`
+6. **处理日志**: `await node_instance._process_queued_logs()`
+7. **保存输出**: `save_to_gridfs("workflow_node_output_fs", node_output, extra=...)`，记录 `output_db_id`
+8. **更新状态**: 进度、成功/失败节点、已通过连线等
+
+### 错误处理
+- 失败时记录堆栈与友好提示并终止本次运行
+- 支持手动终止：执行前与每层/每节点前检查 `is_workflow_run_terminated`
+
+## 观测性与查询接口
+### 日志与状态
+- `GET /api/workflow/run/log` - 查询工作流日志
+- `GET /api/workflow/run?workflow_run_id=...` - 查询运行状态
+
+### 输出查询
+- `GET /api/workflow/run/output?output_obj_id=...` - 查询节点输出（支持字段定位与分页）
+- `GET /api/workflow/run/output/by-last-run?workflow_id=...&feature_tag=...` - 按工作流最近一次运行与特征标签筛选
+
+### 控制接口
+- `POST /api/workflow/run/terminate` - 终止运行
+
+## 关键文件速览
+### 定义模型
+- `panda_server/models/workflow_model.py` - 工作流主模型
+- `panda_server/models/work_node_model.py` - 工作节点模型
+- `panda_server/models/link_model.py` - 连线模型
+- `panda_server/models/workflow_run_model.py` - 运行态模型
+
+### 运行与执行
+- `panda_server/routes/workflow_routes.py` - 工作流路由
+- `panda_server/logic/workflow_run_logic.py` - 运行逻辑
+- `panda_server/utils/run_workflow_utils.py` - 执行器核心
+
+### 节点与插件
+- `panda_plugins/base/base_work_node.py` - 节点基类
+- `panda_plugins/base/work_node_registery.py` - 节点注册器
+- `panda_plugins/utils/work_node_loader.py` - 节点加载器
+- `panda_plugins/internal/*.py` - 内置节点示例
+
+## 执行流程总结
+1. 前端编辑保存 → 后端存 `WorkflowModel`（含 `nodes/links/litegraph`）
+2. 调用运行接口 → 生成 `WorkflowRunModel` 记录
+3. 执行器加载工作流 → 拓扑排序 → 按层逐个执行节点：
+   - 合并静态输入与上游输出，Pydantic 校验
+   - 线程池调用 `run()`，采集日志
+   - 输出存 GridFS，更新 `workflow_run`
+4. 全部完成 → 标记成功；失败 → 记录错误并终止
+5. 可随时查询状态、日志与输出；支持手动终止
+
+## 技术特点
+- **并发性**: 当前实现"按层"循环逐个节点执行（已用线程池包装单节点运算），保留扩展为同层并行的空间
+- **数据契约**: 通过 Pydantic 强类型约束节点输入输出，连线字段名用于映射上游输出到下游输入，降低耦合与错误率
+- **可观测性**: 完整的日志记录、状态跟踪、错误处理与结果查询体系
+- **扩展性**: 插件化节点设计，支持动态加载与注册
