@@ -125,7 +125,8 @@ app.include_router(base_routes.router)
 app.include_router(plugins_routes.router)
 app.include_router(workflow_routes.router)
 app.include_router(backtest_route.router)
-app.include_router(chat_routes.router)
+# 为聊天路由添加正确的路径前缀
+app.include_router(chat_routes.router, prefix="/pandaApi/quantflow")
 
 app.include_router(trading_routes.router)
 

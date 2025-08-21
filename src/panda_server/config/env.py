@@ -17,7 +17,7 @@ DATABASE_NAME = os.getenv("DATABASE_NAME", "panda")
 MONGO_USER = os.getenv("MONGO_USER", "panda")
 MONGO_PASSWORD = os.getenv("MONGO_PASSWORD", "panda")
 MONGO_AUTH_DB = os.getenv("MONGO_AUTH_DB", "admin")
-MONGO_TYPE = os.getenv("MONGO_TYPE", "replica_set")  # 'single' 或 'replica_set'
+MONGO_TYPE = os.getenv("MONGO_TYPE", "single")  # 'single' 或 'replica_set'
 MONGO_REPLICA_SET = os.getenv("MONGO_REPLICA_SET", "rs0")
 
 

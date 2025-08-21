@@ -22,7 +22,7 @@ def load_config():
     config["MONGO_URI"] = os.getenv("MONGO_URI", "127.0.0.1:27017")
     config["MONGO_AUTH_DB"] = os.getenv("MONGO_AUTH_DB", "admin")
     config["MONGO_DB"] = os.getenv("MONGO_DB", "panda")
-    config["MONGO_TYPE"] = os.getenv("MONGO_TYPE", "replica_set")
+    config["MONGO_TYPE"] = os.getenv("MONGO_TYPE", "single")
     config["MONGO_REPLICA_SET"] = os.getenv("MONGO_REPLICA_SET", "rs0")
 
     # 日志配置 Logging
@@ -32,19 +32,19 @@ def load_config():
     config["LOG_PATH"] = os.getenv("LOG_PATH", "logs")
 
     # Redis
-    config["REDIS_HOST"] = os.getenv("REDIS_HOST", "localhost")
-    config["REDIS_PORT"] = int(os.getenv("REDIS_PORT", 6379))
+    config["REDIS_HOST"] = os.getenv("REDIS_HOST", "192.168.2.49")
+    config["REDIS_PORT"] = int(os.getenv("REDIS_PORT", 7379))
     config["REDIS_DB"] = int(os.getenv("REDIS_DB", 0))
-    config["REDIS_PASSWORD"] = os.getenv("REDIS_PASSWORD", "123456")
+    config["REDIS_PASSWORD"] = os.getenv("REDIS_PASSWORD", "redis_test")
     config["REDIS_MAX_CONNECTIONS"] = int(os.getenv("REDIS_MAX_CONNECTIONS", 10))
     config["REDIS_SOCKET_TIMEOUT"] = int(os.getenv("REDIS_SOCKET_TIMEOUT", 5))
     config["REDIS_CONNECT_TIMEOUT"] = int(os.getenv("REDIS_CONNECT_TIMEOUT", 5))
 
     # MySQL
-    config["MYSQL_HOST"] = os.getenv("MYSQL_HOST", "localhost")
-    config["MYSQL_PORT"] = int(os.getenv("MYSQL_PORT", 3306))
+    config["MYSQL_HOST"] = os.getenv("MYSQL_HOST", "192.168.2.49")
+    config["MYSQL_PORT"] = int(os.getenv("MYSQL_PORT", 23306))
     config["MYSQL_USER"] = os.getenv("MYSQL_USER", "root")
-    config["MYSQL_PASSWORD"] = os.getenv("MYSQL_PASSWORD", "qweqwe")
+    config["MYSQL_PASSWORD"] = os.getenv("MYSQL_PASSWORD", "ming")
     config["MYSQL_DATABASE"] = os.getenv("MYSQL_DATABASE", "pandaai_test")
 
     return config
